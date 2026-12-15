@@ -35,17 +35,25 @@ async def main() -> None:
         state.max_pages = int(actor_input.get('max_pages', 3))
         state.debug = bool(actor_input.get('debug', True))
 
-        proxy_input = actor_input.get('proxy_configuration')
-        proxy_configuration = None
-        if proxy_input:
-            proxy_configuration = await Actor.create_proxy_configuration(actor_proxy_input=proxy_input)
-        Actor.log.info(f'Proxy: {"enabled" if proxy_configuration else "disabled"}')
+        # Residential proxies in Hong Kong by default; the site blocks datacenter IPs with a CAPTCHA.
+        proxy_input = actor_input.get('proxy_configuration') or {
+            'useApifyProxy': True,
+            'apifyProxyGroups': ['RESIDENTIAL'],
+            'apifyProxyCountry': 'HK',
+        }
+        proxy_configuration = await Actor.create_proxy_configuration(actor_proxy_input=proxy_input)
+        if proxy_configuration is None:
+            Actor.log.warning('Proxy configuration unavailable (not logged in or no access); running without proxy')
+        else:
+            Actor.log.info(f'Proxy input: {proxy_input}')
 
         crawler = PlaywrightCrawler(
             request_handler=router,
             proxy_configuration=proxy_configuration,
             max_requests_per_crawl=state.max_pages,
             max_request_retries=2,
+            # AWS WAF answers CAPTCHA challenges with 405; let the handler see and log it.
+            ignore_http_error_status_codes=[405],
             headless=True,
             browser_type='chromium',
             request_handler_timeout=timedelta(seconds=180),

@@ -52,7 +52,11 @@
             "title": "Proxy configuration",
             "type": "object",
             "description": "ctgoodjobs.hk uses bot protection; residential proxies with country HK work best.",
-            "default": {},
+            "default": {
+                "useApifyProxy": true,
+                "apifyProxyGroups": ["RESIDENTIAL"],
+                "apifyProxyCountry": "HK"
+            },
             "prefill": {
                 "useApifyProxy": true,
                 "apifyProxyGroups": ["RESIDENTIAL"],
