@@ -1,14 +1,14 @@
 {
     "$schema": "https://apify.com/schemas/v1/actor.ide.json",
     "actorSpecification": 1,
-    "name": "getting-started-python-crawlee-beautifulsoup",
-    "title": "Getting started with Python Crawlee and BeautifulSoup",
-    "description": "Scrapes titles of websites using Crawlee and BeautifulSoup.",
+    "name": "ctgoodjobs-job-search",
+    "title": "CTgoodjobs Hong Kong Job Search",
+    "description": "Searches jobs on ctgoodjobs.hk by keyword and salary using Crawlee and Playwright.",
     "version": "0.0",
     "buildTag": "latest",
     "meta": {
         "templateId": "python-crawlee-beautifulsoup",
-        "generatedBy": "<FILL-IN-MODEL>"
+        "generatedBy": "GitHub Copilot CLI with Claude Sonnet 5.5"
     },
     "inputSchema": "./input_schema.json",
     "outputSchema": "./output_schema.json",

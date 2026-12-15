@@ -1,36 +1,36 @@
 {
     "$schema": "https://apify.com/schemas/v1/dataset.ide.json",
     "actorSpecification": 1,
-    "fields": {},
+    "fields": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "company": {"type": ["string", "null"]},
+            "location": {"type": ["string", "null"]},
+            "salary": {"type": ["string", "null"]},
+            "posted": {"type": ["string", "null"]},
+            "url": {"type": "string"},
+            "keyword": {"type": "string"},
+            "page": {"type": "integer"},
+            "raw_text": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["title", "url"]
+    },
     "views": {
         "overview": {
-            "title": "Overview",
+            "title": "Jobs",
             "transformation": {
-                "fields": ["title", "url", "h1s", "h2s", "h3s"]
+                "fields": ["title", "company", "location", "salary", "posted", "url"]
             },
             "display": {
                 "component": "table",
                 "properties": {
-                    "title": {
-                        "label": "Title",
-                        "format": "text"
-                    },
-                    "url": {
-                        "label": "URL",
-                        "format": "link"
-                    },
-                    "h1s": {
-                        "label": "H1s",
-                        "format": "array"
-                    },
-                    "h2s": {
-                        "label": "H2s",
-                        "format": "array"
-                    },
-                    "h3s": {
-                        "label": "H3s",
-                        "format": "array"
-                    }
+                    "title": {"label": "Job title", "format": "text"},
+                    "company": {"label": "Company", "format": "text"},
+                    "location": {"label": "Location", "format": "text"},
+                    "salary": {"label": "Salary", "format": "text"},
+                    "posted": {"label": "Posted", "format": "text"},
+                    "url": {"label": "URL", "format": "link"}
                 }
             }
         }

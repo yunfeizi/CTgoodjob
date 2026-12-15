@@ -1,65 +1,59 @@
-"""Module defines the main entry point for the Apify Actor.
-
-Feel free to modify this file to suit your specific needs.
-
-To build Apify Actors, utilize the Apify SDK toolkit, read more at the official documentation:
-https://docs.apify.com/sdk/python
-"""
+"""Entry point of the CTgoodjobs (https://www.ctgoodjobs.hk/) job search Actor."""
 
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 from apify import Actor, Event
-from crawlee.crawlers import BeautifulSoupCrawler
+from crawlee import Request
+from crawlee.crawlers import PlaywrightCrawler
 
+from . import routes
 from .routes import router
 
 
 async def main() -> None:
-    """Define a main entry point for the Apify Actor.
-
-    This coroutine is executed using `asyncio.run()`, so it must remain an asynchronous function for proper execution.
-    Asynchronous execution is required for communication with Apify platform, and it also enhances performance in
-    the field of web scraping significantly.
-    """
-    # Enter the context of the Actor.
+    """Search jobs on ctgoodjobs.hk according to the Actor input."""
     async with Actor:
-        # Handle graceful abort - Actor is being stopped by user or platform
+
         async def on_aborting() -> None:
-            # Persist any state, do any cleanup you need, and terminate the Actor using
-            # `await Actor.exit()` explicitly as soon as possible. This will help ensure that
-            # the Actor is doing best effort to honor any potential limits on costs of a
-            # single run set by the user.
-            # Wait 1 second to allow Crawlee/SDK state persistence operations to complete
-            # This is a temporary workaround until SDK implements proper state persistence in the aborting event
+            # Give Crawlee/SDK a moment to persist state, then exit quickly.
             await asyncio.sleep(1)
             await Actor.exit()
 
         Actor.on(Event.ABORTING, on_aborting)
 
-        # Retrieve the Actor input, and use default values if not provided.
         actor_input = await Actor.get_input() or {}
-        start_urls = [
-            url.get('url')
-            for url in actor_input.get(
-                'start_urls',
-                [{'url': 'https://apify.com'}],
-            )
-        ]
+        Actor.log.info(f'Actor input: {actor_input}')
 
-        # Exit if no start URLs are provided.
-        if not start_urls:
-            Actor.log.info('No start URLs specified in Actor input, exiting...')
-            await Actor.exit()
+        state = routes.STATE
+        state.keyword = str(actor_input.get('keyword') or '').strip()
+        state.salary_from = actor_input.get('salary_from') or None
+        state.salary_to = actor_input.get('salary_to') or None
+        state.max_items = int(actor_input.get('max_items', 50))
+        state.max_pages = int(actor_input.get('max_pages', 3))
+        state.debug = bool(actor_input.get('debug', True))
 
-        # Create a crawler.
-        crawler = BeautifulSoupCrawler(
-            # Limit the crawl to max requests. Remove or increase it for crawling all links.
-            max_requests_per_crawl=10,
-            # Set the request handler to the request router defined in routes.py.
+        proxy_input = actor_input.get('proxy_configuration')
+        proxy_configuration = None
+        if proxy_input:
+            proxy_configuration = await Actor.create_proxy_configuration(actor_proxy_input=proxy_input)
+        Actor.log.info(f'Proxy: {"enabled" if proxy_configuration else "disabled"}')
+
+        crawler = PlaywrightCrawler(
             request_handler=router,
+            proxy_configuration=proxy_configuration,
+            max_requests_per_crawl=state.max_pages,
+            max_request_retries=2,
+            headless=True,
+            browser_type='chromium',
+            request_handler_timeout=timedelta(seconds=180),
         )
 
-        # Run the crawler with the starting requests.
-        await crawler.run(start_urls)
+        start_url = routes.build_search_url(1)
+        Actor.log.info(f'Start URL: {start_url}')
+        await crawler.run([Request.from_url(start_url, user_data={'page': 1})])
+
+        Actor.log.info(f'Finished. Saved {state.saved} jobs.')
+        await Actor.set_value('RUN_SUMMARY', {'keyword': state.keyword, 'saved': state.saved})

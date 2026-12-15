@@ -1,20 +1,64 @@
 {
     "$schema": "https://apify.com/schemas/v1/input.ide.json",
-    "title": "Python Crawlee BeautifulSoup Scraper",
+    "title": "CTgoodjobs Job Search",
     "type": "object",
     "schemaVersion": 1,
     "properties": {
-        "start_urls": {
-            "title": "Start URLs",
-            "type": "array",
-            "description": "URLs to start with",
-            "prefill": [
-                {
-                    "url": "https://apify.com"
-                }
-            ],
-            "editor": "requestListSources"
+        "keyword": {
+            "title": "Keyword",
+            "type": "string",
+            "description": "Job title, skill or company to search for on ctgoodjobs.hk.",
+            "default": "engineer",
+            "prefill": "engineer",
+            "editor": "textfield"
+        },
+        "salary_from": {
+            "title": "Minimum monthly salary (HKD)",
+            "type": "integer",
+            "description": "Only jobs paying at least this monthly salary. Use 0 for no minimum.",
+            "default": 0,
+            "minimum": 0
+        },
+        "salary_to": {
+            "title": "Maximum monthly salary (HKD)",
+            "type": "integer",
+            "description": "Only jobs paying at most this monthly salary. Use 0 for no maximum.",
+            "default": 0,
+            "minimum": 0
+        },
+        "max_items": {
+            "title": "Max jobs",
+            "type": "integer",
+            "description": "Maximum number of jobs to save.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 1000
+        },
+        "max_pages": {
+            "title": "Max result pages",
+            "type": "integer",
+            "description": "Maximum number of search result pages to open.",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 50
+        },
+        "debug": {
+            "title": "Debug artifacts",
+            "type": "boolean",
+            "description": "Save the rendered HTML and a screenshot of each page to the key-value store (DEBUG_* keys) and log extra details.",
+            "default": true
+        },
+        "proxy_configuration": {
+            "title": "Proxy configuration",
+            "type": "object",
+            "description": "ctgoodjobs.hk uses bot protection; residential proxies with country HK work best.",
+            "default": {},
+            "prefill": {
+                "useApifyProxy": true,
+                "apifyProxyGroups": ["RESIDENTIAL"],
+                "apifyProxyCountry": "HK"
+            },
+            "editor": "proxy"
         }
-    },
-    "required": ["start_urls"]
+    }
 }
