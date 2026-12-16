@@ -15,17 +15,17 @@ SEARCH_URL = 'https://jobs.ctgoodjobs.hk/jobs'
 
 router = Router[PlaywrightCrawlingContext]()
 
-SALARY_RE = re.compile(r'(\$|HK\$|HKD|/\s*month|monthly|negotiable|面議|月薪)', re.IGNORECASE)
+SALARY_RE = re.compile(r'(\$|HK\$|HKD|\d+(\.\d+)?\s*k\b|negotiable|面議|月薪)', re.IGNORECASE)
 DATE_RE = re.compile(
-    r'(\d+\s*(minute|hour|day|week|month)s?\s*ago|today|yesterday|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})',
+    r'(\d+\s*(s|m|h|d|w|y|sec|min|minute|hour|day|week|month|year)s?\s*ago|today|yesterday|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})',
     re.IGNORECASE,
 )
 
 # Runs inside the browser: finds job-detail links and the text of the card around each link.
 EXTRACT_JS = r"""
 () => {
-  const jobHref = /\/(job|jobs)\/[^?#]*(\d{4,}|[a-z0-9-]{12,})|[?&](job_id|jobid|id)=\d+/i;
-  const listHref = /\/jobs(\/jobs-in-|\/part-time|\?|$)/i;
+  const jobHref = /\/job\/\d+|[?&]current_job=\d+/i;
+  const listHref = /^$/;
   const anchors = Array.from(document.querySelectorAll('a[href]'));
   const byHref = new Map();
   for (const a of anchors) {
@@ -39,13 +39,16 @@ EXTRACT_JS = r"""
   for (const [href, items] of byHref) {
     const best = items.reduce((x, y) => (y.text.length > x.text.length ? y : x));
     // Walk up until the container holds other jobs' links; the previous level is the card.
-    let card = best.a;
-    while (card.parentElement && card.parentElement !== document.body) {
-      const parent = card.parentElement;
-      const others = Array.from(parent.querySelectorAll('a[href]'))
-        .filter(x => jobHref.test(x.href) && x.href !== href);
-      if (others.length > 0) break;
-      card = parent;
+    let card = best.a.closest('.job-card');
+    if (!card) {
+      card = best.a;
+      while (card.parentElement && card.parentElement !== document.body) {
+        const parent = card.parentElement;
+        const others = Array.from(parent.querySelectorAll('a[href]'))
+          .filter(x => jobHref.test(x.href) && x.href !== href);
+        if (others.length > 0) break;
+        card = parent;
+      }
     }
     results.push({
       href,
@@ -81,7 +84,7 @@ def build_search_url(page: int) -> str:
     """Build the search URL for the given 1-based page number."""
     params: dict[str, str | int] = {}
     if STATE.keyword:
-        params['keyword'] = STATE.keyword
+        params['q'] = STATE.keyword
     if STATE.salary_from or STATE.salary_to:
         params['salary_type'] = 'MON'
         params['salary_from'] = STATE.salary_from or 0
@@ -95,14 +98,23 @@ def build_search_url(page: int) -> str:
 def parse_card(item: dict) -> dict:
     """Turn raw card text lines into job fields using simple heuristics."""
     title = (item.get('title') or '').strip()
-    lines = [line for line in item.get('lines', []) if line and line != title]
-    salary = next((line for line in lines if SALARY_RE.search(line)), None)
-    posted = next((line for line in lines if DATE_RE.search(line) and len(line) < 40), None)
-    rest = [line for line in lines if line not in (salary, posted)]
+    all_lines = item.get('lines', [])
+    if '\n' in title:
+        # The anchor wraps the whole card; the title is the second line (after the company).
+        title = all_lines[1] if len(all_lines) > 1 else all_lines[0]
+    # Card lines: company, title, [tags...], location, experience, [salary], posted, [Promoted].
+    idx = all_lines.index(title) if title in all_lines else -1
+    company = all_lines[idx - 1] if idx > 0 else None
+    salary = next((line for line in all_lines[idx + 1 :] if SALARY_RE.search(line)), None)
+    body = [line for line in all_lines[idx + 1 :] if line != salary]
+    posted_idx = next((i for i, line in enumerate(body) if DATE_RE.fullmatch(line.strip())), None)
+    posted = body[posted_idx] if posted_idx is not None else None
+    # Location sits two lines before the posted date (experience is in between).
+    location = body[posted_idx - 2] if posted_idx is not None and posted_idx >= 2 else None
     return {
-        'title': title or (item.get('lines') or [''])[0],
-        'company': rest[0] if rest else None,
-        'location': rest[1] if len(rest) > 1 else None,
+        'title': title or (all_lines or [''])[0],
+        'company': company,
+        'location': location,
         'salary': salary,
         'posted': posted,
         'url': item['href'],
@@ -121,6 +133,37 @@ async def save_debug(context: PlaywrightCrawlingContext, page_no: int, tag: str)
         Actor.log.info(f'[debug] saved DEBUG_page{page_no}_{tag}_html / _screenshot (html size={len(html)})')
     except Exception as exc:  # noqa: BLE001
         Actor.log.warning(f'[debug] failed to save debug artifacts: {exc!r}')
+
+
+COUNT_JS = r"""
+() => new Set(Array.from(document.querySelectorAll('a[href]'))
+  .map(a => a.href).filter(h => /\/job\/\d+|[?&]current_job=\d+/i.test(h))).size
+"""
+
+SCROLL_JS = r"""
+() => {
+  window.scrollTo(0, document.body.scrollHeight);
+  for (const el of document.querySelectorAll('*')) {
+    if (el.scrollHeight > el.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+}
+"""
+
+
+async def scroll_to_load_all(context: PlaywrightCrawlingContext, page_no: int) -> None:
+    """Scroll the page and any scrollable list until no more job links load (lazy loading)."""
+    page = context.page
+    previous = -1
+    for round_no in range(1, 31):
+        count = await page.evaluate(COUNT_JS)
+        context.log.info(f'[page {page_no}] scroll round {round_no}: {count} job links')
+        if count == previous or count >= STATE.max_items:
+            break
+        previous = count
+        await page.evaluate(SCROLL_JS)
+        await page.wait_for_timeout(1200)
 
 
 @router.default_handler
@@ -153,10 +196,11 @@ async def search_handler(context: PlaywrightCrawlingContext) -> None:
         return
 
     try:
-        await page.wait_for_selector('a[href*="/job"]', timeout=15_000)
+        await page.wait_for_selector('a[href*="/job/"], a[href*="current_job="]', timeout=15_000)
     except Exception as exc:  # noqa: BLE001
         log.warning(f'[page {page_no}] no job-like links appeared within 15s: {exc!r}')
 
+    await scroll_to_load_all(context, page_no)
     await save_debug(context, page_no, 'result')
 
     raw_items = await page.evaluate(EXTRACT_JS)
